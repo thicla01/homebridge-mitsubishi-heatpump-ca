@@ -123,11 +123,25 @@ before it is sent (`src/settings.ts`).
 and `spCool` at least **1.5 °C** apart, and they do it by pushing the *other* edge — one way
 only. Raising `spHeat` from 22 to 22.5 against an `spCool` of 23.5 pushed `spCool` to 24;
 lowering `spHeat` back to 22 left `spCool` at 24. The app does not remember where the other
-edge was, so a nudge on one edge has to be undone on both. The unit enforces nothing. Measured 2026-09-27 on a GX15 over the LAN: a drag in the Home app sent `spCool`
-22.5 against an `spHeat` of 22.0 — a 0.5° band, the narrowest the 0.5° grid allows — and the
-adapter accepted it, then 23.0. The tile, which follows the LAN reading once the 4 s
-post-write hold lapses, showed exactly those values. The Home app allows the narrow band as
-well, so nothing between HomeKit and the compressor enforces the vendor's minimum.
+edge was, so a nudge on one edge has to be undone on both. The unit enforces nothing on a
+setpoint written while it is in AUTO. Measured 2026-09-27 on a GX15 over the LAN: a drag in
+the Home app sent `spCool` 22.5 against an `spHeat` of 22.0 — a 0.5° band, the narrowest the
+0.5° grid allows — and the adapter accepted it, then 23.0. The tile, which follows the LAN
+reading once the 4 s post-write hold lapses, showed exactly those values. The Home app
+allows the narrow band as well, so nothing between HomeKit and the compressor enforces the
+vendor's minimum on a write.
+
+**Entering AUTO is another matter: the band is enforced then, and heating is what yields.**
+Measured 2026-11-29 on the same GX15, twice. With `spHeat` and `spCool` both at 22, the unit
+was turned off and on again with a mode of `auto` and nothing else in the command
+(`buildLocalCommandBody` sends `mode` alone). It came up with the band at 20.5 – 22.0, and
+back in `heat` its `spHeat` stayed 20.5 — exactly `spCool` − 1.5. The plugin's log shows no
+setpoint write and no band correction of its own in between. So the correction is made on
+the vendor's side, by the unit or by its cloud; whether the kumo app was open during the
+second run was not recorded. Unlike the app's own rule above, which pushes the other edge
+whichever one moved, here the cooling edge held and the heating edge gave way. This is
+what made a bare "on" costly before 2.3.14: it came up in AUTO, and took 1.5 °C off the
+heating setpoint on the way.
 
 The vendor app does not re-impose the minimum on what the unit reports — it displayed the
 unit's 1° band as is — but it **lags** the unit: for several minutes, and across an app

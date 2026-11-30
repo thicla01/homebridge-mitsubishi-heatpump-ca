@@ -148,7 +148,18 @@ controls beneath it are new. There is no way to migrate these automatically.
 characteristic, and there is no state for dehumidify or fan-only. So:
 
 - **On/off is independent of mode.** Turning a unit off does not change which mode it
-  returns to.
+  returns to: a plain "on" — Siri's "turn on", a scene or automation that only powers
+  the unit on, the fan tile — brings it back in the Heat, Cool or Auto it was last on
+  in, which the plugin remembers across restarts. Dry and Fan-only are not remembered;
+  after either, a plain "on" returns to the mode from before it. Until 2.3.14 every
+  plain "on" came up in Auto, whatever the unit had been doing — and Auto is not a
+  harmless detour: see the next point. A unit the plugin has never seen running has
+  nothing remembered, and still comes on in Auto (Cool if it cannot heat, or if its
+  adapter prevents Auto).
+- **Entering Auto can move your heating setpoint.** With the two setpoints closer than
+  1.5 °C, a unit that goes into Auto comes out with the heating one lowered to 1.5 °C
+  under the cooling one — on Mitsubishi's side, not by this plugin. Measured on a real
+  unit: both at 22 °C, a pass through Auto, and it heated to 20.5 °C afterwards.
 - **Setpoints are the two thresholds.** The Home app shows the heating threshold in Heat,
   the cooling threshold in Cool, and both as a band in Auto. Modes the unit's profile says
   it cannot do are removed from the picker.

@@ -57,6 +57,12 @@ const VANE_TILT: ReadonlyArray<{ vane: VaneDirection; angle: number }> = [
 ];
 const TILT_STEP = 45;
 
+/** A mode the unit can be ON in, in the form it is sent. */
+type ActiveMode = 'heat' | 'cool' | 'auto' | 'dry' | 'vent';
+
+/** A mode the climate tile's own picker can show, and so can turn the unit on in. */
+type PowerOnMode = 'heat' | 'cool' | 'auto';
+
 export class KumoThermostatAccessory {
   private service: Service;
 
@@ -1111,7 +1117,11 @@ export class KumoThermostatAccessory {
         humidity: data.humidity ?? null,
         power: data.power!,
         operationMode: data.operationMode!,
-        previousOperationMode: data.operationMode!,
+        // The unit's own memory of the mode it was last on in (docs/protocol.md).
+        // Only device_update carries it; it seeds the power-on mode, see
+        // lastActiveMode. The LAN status has no such field.
+        previousOperationMode:
+          (data as { previousOperationMode?: string }).previousOperationMode || data.operationMode!,
         fanSpeed: data.fanSpeed || 'auto',
         airDirection: data.airDirection || 'auto',
         connected: true,
@@ -1475,6 +1485,8 @@ export class KumoThermostatAccessory {
       // actually clears No Response in the Home app.
       this.unreachableReason = null;
       this.currentStatus = status;
+      this.rememberActiveMode();
+      this.seedActiveMode(zone.adapter.previousOperationMode);
       this.hasReceivedValidUpdate = true; // Mark that we've received at least one valid complete update
       // Every transport converges here, so this is the one line that feeds the
       // Eve history — the feed averages per 10-minute interval, so the 15s local
@@ -1622,11 +1634,16 @@ export class KumoThermostatAccessory {
    */
   private mapToTargetHeaterCoolerState(status: DeviceStatus): number {
     const C = this.platform.Characteristic.TargetHeaterCoolerState;
+    // While the unit is off, the mode a bare ON will turn it on in — not a default.
+    // See lastActiveMode.
+    const mode = this.toActiveMode(status.operationMode) && status.power === 1
+      ? status.operationMode
+      : this.lastActiveMode();
 
-    if (this.isAutoMode(status.operationMode)) {
+    if (this.isAutoMode(mode)) {
       return C.AUTO;
     }
-    if (status.operationMode === 'heat') {
+    if (mode === 'heat') {
       return C.HEAT;
     }
     // cool, dry, vent, and anything unrecognised.
@@ -1880,14 +1897,12 @@ export class KumoThermostatAccessory {
    * HomeKit sends Active=1 with no mode of its own, so one has to be chosen.
    *
    * On a unit that is already ON there is nothing to send (see the first check
-   * below). On a unit that is OFF it does NOT restore the previous mode — it
-   * cannot: the cached `operationMode` reads 'off', so defaultOnMode() decides,
-   * and that is AUTO unless the profile says the unit has no heat. (This comment
-   * used to claim `previousOperationMode` was consulted. It is not, anywhere in
-   * this method; the field is carried in DeviceStatus but the LAN status read never
-   * populates a meaningful one. Corrected 2026-08-20 — restoring the pre-off mode
-   * would mean remembering it ourselves.) That ON is held through the scene burst
-   * first, and dropped if the burst carries a mode write — see modeWriteAt.
+   * below). On a unit that is OFF it restores the heat, cool or auto the unit was
+   * last on in, which this accessory remembers itself — the cached `operationMode`
+   * reads 'off' and the LAN status carries no previous mode. See lastActiveMode.
+   * Until 2.3.14 it did not: defaultOnMode() decided, and every bare ON came up in
+   * AUTO. That ON is held through the scene burst first, and dropped if the burst
+   * carries a mode write — see modeWriteAt.
    */
   async setActive(value: CharacteristicValue): Promise<void> {
     const on = value === this.platform.Characteristic.Active.ACTIVE;
@@ -1919,10 +1934,10 @@ export class KumoThermostatAccessory {
     if (!on) {
       operationMode = 'off';
     } else {
-      const remembered = this.currentStatus?.operationMode;
-      operationMode = remembered && remembered !== 'off'
-        ? this.normalizeSendMode(remembered)
-        : this.defaultOnMode();
+      // The cached mode is only usable while the cache still shows the unit on
+      // (an off in flight). Once it is off the cache says 'off', which is where
+      // the remembered mode comes in.
+      operationMode = this.toActiveMode(this.currentStatus?.operationMode) ?? this.lastActiveMode();
     }
 
     this.platform.log.info(
@@ -2003,23 +2018,123 @@ export class KumoThermostatAccessory {
     }
   }
 
-  /** Collapse a reported mode (autoHeat/autoCool) to one the API accepts on send. */
-  private normalizeSendMode(mode: string): 'heat' | 'cool' | 'auto' | 'dry' | 'vent' {
+  /** `mode` as a mode the unit can be on in, or null for 'off', missing or unknown. */
+  private toActiveMode(mode: string | null | undefined): ActiveMode | null {
+    if (!mode) {
+      return null;
+    }
     if (this.isAutoMode(mode)) {
       return 'auto';
     }
-    if (mode === 'heat' || mode === 'cool' || mode === 'dry' || mode === 'vent') {
-      return mode;
-    }
-    return 'cool';
+    return mode === 'heat' || mode === 'cool' || mode === 'dry' || mode === 'vent' ? mode : null;
   }
 
-  /** Mode to use when HomeKit says "on" and we have nothing remembered. */
-  private defaultOnMode(): 'heat' | 'cool' | 'auto' {
-    if (this.deviceProfile && !this.deviceProfile.hasModeHeat) {
-      return 'cool';
+  /** `mode` as one the climate tile's picker can show, or null. */
+  private toPowerOnMode(mode: string | null | undefined): PowerOnMode | null {
+    const active = this.toActiveMode(mode);
+    return active === 'heat' || active === 'cool' || active === 'auto' ? active : null;
+  }
+
+  /** Whether this unit can be turned on in `mode`, as far as its profile says. */
+  private canPowerOnIn(mode: PowerOnMode): boolean {
+    const profile = this.deviceProfile;
+    if (!profile || mode === 'cool') {
+      return true;
     }
-    return 'auto';
+    // The same two rules that build the picker's validValues: no HEAT or AUTO on a
+    // unit that cannot heat, and no AUTO where the adapter's autoModePrevention
+    // hides it (DeviceProfile.hasModeAuto).
+    return profile.hasModeHeat && (mode === 'heat' || profile.hasModeAuto !== false);
+  }
+
+  /**
+   * The mode a plain "on" turns the unit on in: the heat, cool or auto it was
+   * last on in.
+   *
+   * An off unit reports `mode: 'off'`, so the cached status cannot say what to
+   * come back as, and until this existed every "turn on" to Siri, every scene or
+   * automation that only powers the unit on, and the fan tile's ON brought an off
+   * unit up in AUTO, whatever it had been doing. Measured on a GX15 on 2026-11-29:
+   * a unit in Cool, turned off and on again by Siri, came back in Auto — and with
+   * both setpoints at 22 °C its heating setpoint came back at 20.5, lowered on
+   * the unit's side to keep the 1.5 °C band AUTO requires (docs/protocol.md).
+   * Back in Heat it then heated to 20.5, with nothing to say so.
+   *
+   * mapToTargetHeaterCoolerState shows this same mode while the unit is off, so
+   * what the picker would display is what a bare ON delivers. Upstream found that
+   * Home can send Active=1 alone when the user picks the mode the tile already
+   * shows; on that GX15 the Home app sent the mode as well, but the rule costs
+   * nothing and holds either way.
+   *
+   * That rule is why Dry and Fan-only are NOT remembered here. The picker cannot
+   * show them (both read as COOL while they run), so a unit last on in Dry would
+   * show Cool and come back dehumidifying. They are excursions made with their
+   * own switches; the tile returns to the heat, cool or auto from before them.
+   *
+   * The profile is applied when the value is READ, not only when it is stored: a
+   * unit that cannot heat never comes back in heat or auto, and one whose adapter
+   * prevents AUTO never comes back in auto, whatever a mirror push, the unit's own
+   * memory, or a value cached before the profile arrived put here. The adapter
+   * answers HTTP 200 to a mode it cannot do and ignores it, so that unit could
+   * otherwise no longer be turned on with a bare ON at all.
+   *
+   * Kept in accessory.context, and the accessory cache is asked to save it when
+   * it changes: Homebridge otherwise writes that cache only at a clean shutdown,
+   * so a crash would bring back the mode from before. When nothing is remembered
+   * yet it is seeded from `previousOperationMode`, the unit's own memory of its
+   * last mode — which only the v3 stream carries. Under `cloudRegion: "ca"` there
+   * is no such seed: the memory starts the first time the unit is seen running,
+   * and a bare ON before that still falls back to the default.
+   *
+   * Ported from upstream ukaratay/homebridge-mitsubishi-heatpump 7c7e752, which
+   * found it by reading homebridge-mitsubishi-comfort 36dae3e ("the fork turned
+   * every off unit on in AUTO"). The AUTO-prevention rule and the save are ours.
+   */
+  private lastActiveMode(): PowerOnMode {
+    const remembered = this.toPowerOnMode(this.accessory.context.lastActiveMode);
+    return remembered && this.canPowerOnIn(remembered) ? remembered : this.defaultOnMode();
+  }
+
+  /** Record the mode of a unit that is on. Called wherever the cached status changes. */
+  private rememberActiveMode(): void {
+    const status = this.currentStatus;
+    if (!status || status.power !== 1) {
+      return;
+    }
+    const mode = this.toPowerOnMode(status.operationMode);
+    if (mode) {
+      this.storeActiveMode(mode);
+    }
+  }
+
+  /** Take the unit's own remembered mode when we have none of our own. */
+  private seedActiveMode(previousOperationMode: string | null | undefined): void {
+    if (this.accessory.context.lastActiveMode) {
+      return;
+    }
+    const mode = this.toPowerOnMode(previousOperationMode);
+    if (mode) {
+      this.storeActiveMode(mode);
+    }
+  }
+
+  /** Keep `mode` in the accessory's context, and have the cache saved when it changed. */
+  private storeActiveMode(mode: PowerOnMode): void {
+    if (this.accessory.context.lastActiveMode === mode) {
+      return;
+    }
+    this.accessory.context.lastActiveMode = mode;
+    this.platform.api.updatePlatformAccessories([this.accessory]);
+  }
+
+  /**
+   * Mode to use when HomeKit says "on" and we have nothing remembered: AUTO where
+   * the unit offers it, otherwise COOL — the one mode every unit has. COOL used to
+   * be reached only for a unit that cannot heat; a unit that heats but whose
+   * adapter prevents AUTO got an 'auto' it ignores.
+   */
+  private defaultOnMode(): PowerOnMode {
+    return this.canPowerOnIn('auto') ? 'auto' : 'cool';
   }
 
   // ---- HeaterCooler: mode --------------------------------------------------
@@ -2111,6 +2226,10 @@ export class KumoThermostatAccessory {
 
   /** Push Active + both state characteristics from the current cached status. */
   private refreshClimateCharacteristics(): void {
+    // Every power or mode change we make ourselves ends here, so this is where a
+    // command's mode is remembered; updates from the unit go through
+    // processZoneUpdate. See lastActiveMode.
+    this.rememberActiveMode();
     if (!this.currentStatus) {
       return;
     }
@@ -3224,6 +3343,12 @@ export class KumoThermostatAccessory {
     }
     if (mode === 'vent' && this.deviceProfile && !this.deviceProfile.hasModeVent) {
       this.platform.log.warn(`[MIRROR] ${this.accessory.displayName}: target has no vent mode — skipping`);
+      return;
+    }
+    // The adapter answers 200 to a mode the unit cannot do and ignores it, so the
+    // echo below would show a cooling-only target heating. Ported from upstream 7c7e752.
+    if ((mode === 'heat' || mode === 'auto') && this.deviceProfile && !this.deviceProfile.hasModeHeat) {
+      this.platform.log.warn(`[MIRROR] ${this.accessory.displayName}: target cannot heat — skipping ${mode}`);
       return;
     }
 

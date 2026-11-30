@@ -209,8 +209,11 @@ export function quantizeSetpointInRangeCelsius(c: number, min: number, max: numb
  * assumed: on 2026-09-27 the kumo cloud app refused to hold `spHeat` and `spCool`
  * closer than 1.5 °C, on a Celsius account.
  *
- * The unit itself enforces nothing — a 0.5° band sent over the LAN was accepted and
- * held — so without this, HomeKit (scenes, Shortcuts, other controllers) could put
+ * The unit itself enforces nothing on a write made while it is in AUTO — a 0.5° band
+ * sent over the LAN was accepted and held. (ENTERING auto is different: measured
+ * 2026-11-29, a unit with both setpoints at 22 came up in AUTO with heating lowered
+ * to 20.5, on the vendor's side. See docs/protocol.md.) So without this, HomeKit
+ * (scenes, Shortcuts, other controllers) could put
  * the unit in a state the vendor never allows, including an INVERTED band with
  * heating above cooling. See docs/protocol.md.
  *
