@@ -195,6 +195,19 @@ test('auto is reported on TargetFanState, not as a speed', async () => {
     'and must NOT render as a zeroed slider, which reads as "off"');
 });
 
+// Reads are matched case-insensitively because some units report capitalised
+// values. The push path already did; the GET handler compared the raw string, so
+// a unit reporting `Auto` was pushed as AUTO and read back as MANUAL. Ported from
+// upstream a3fd80e.
+test('a unit that reports the capitalised Auto still reads AUTO', async () => {
+  const { handler, fan } = makeHarness();
+  handler.updateFromZone(zone({ fanSpeed: 'Auto' }));
+
+  assert.strictEqual(await handler.getTargetFanState(), Characteristic.TargetFanState.AUTO);
+  assert.strictEqual(fan.chars.get(Characteristic.TargetFanState)?.value,
+    Characteristic.TargetFanState.AUTO, 'the read and the push agree');
+});
+
 test('switching to AUTO sends auto', async () => {
   const { handler, sendCommandCalls } = makeHarness();
   handler.updateFromZone(zone({ fanSpeed: 'quiet' }));
@@ -393,6 +406,33 @@ test('a vane write refused behind an off puts SwingMode back too', async () => {
   assert.deepStrictEqual(sendCommandCalls.map((c) => c.commands), [{ operationMode: 'off' }]);
   assert.strictEqual(heaterCooler.getCharacteristic(Characteristic.SwingMode).value,
     Characteristic.SwingMode.SWING_DISABLED);
+});
+
+// Queued fan writes run from a bare setTimeout, where nothing above them catches.
+// A transport that throws instead of returning false must not become an unhandled
+// rejection, which would take the whole Homebridge process down. Ported from
+// upstream f81895c.
+test('a queued fan write that throws is caught and the slider is put back', async () => {
+  const { handler, fan } = makeHarness();
+  handler.updateFromZone(zone({ fanSpeed: 'low' }));
+  const before = await rotationOf(handler);
+  (handler as unknown as { kumoAPI: { sendCommand: () => Promise<boolean> } })
+    .kumoAPI.sendCommand = async () => {
+      throw new Error('socket hang up');
+    };
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+
+  await handler.setRotationSpeed(100);
+  fan.getCharacteristic(Characteristic.RotationSpeed).value = 100;   // HAP stores the write
+  await settle();
+  process.off('unhandledRejection', onUnhandled);
+
+  assert.deepStrictEqual(unhandled, []);
+  assert.notStrictEqual(before, 100, 'sanity: the write asked for a different speed');
+  assert.strictEqual(fan.getCharacteristic(Characteristic.RotationSpeed).value, before,
+    'back on the speed the unit is really at');
 });
 
 test('the HeaterCooler is declared the primary service', () => {

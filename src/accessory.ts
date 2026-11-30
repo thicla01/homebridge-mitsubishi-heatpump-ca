@@ -2470,7 +2470,9 @@ export class KumoThermostatAccessory {
   async getTargetFanState(): Promise<CharacteristicValue> {
     this.failIfUnreachable();
     const C = this.platform.Characteristic.TargetFanState;
-    return this.currentStatus?.fanSpeed === 'auto' ? C.AUTO : C.MANUAL;
+    // normalizeFanSpeed, as the push path does: some units report the capitalised
+    // `Auto`, and an exact match would read it back as MANUAL. Ported from upstream a3fd80e.
+    return normalizeFanSpeed(this.currentStatus?.fanSpeed ?? '') === 'auto' ? C.AUTO : C.MANUAL;
   }
 
   async setTargetFanState(value: CharacteristicValue): Promise<void> {
@@ -2510,8 +2512,24 @@ export class KumoThermostatAccessory {
       const speed: FanSpeed = intent.auto === true
         ? 'auto'
         : (intent.speed ?? this.lastManualFan);
-      void this.writeFanSpeed(speed);
+      this.writeFanSpeed(speed).catch((err) => this.queuedFanWriteFailed(err));
     }, 0);
+  }
+
+  /**
+   * A queued fan write runs from a bare setTimeout, where nothing above it catches:
+   * a rejection there would be an unhandled one, and take the whole Homebridge
+   * process down with every other plugin in it. Both transports report failure by
+   * returning false, so this is a backstop, not a code path. Ported from upstream
+   * f81895c.
+   */
+  private queuedFanWriteFailed(err: unknown): void {
+    this.platform.log.error(
+      `[FAN SPEED] ${this.accessory.displayName}: write failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    // Deferred, as every revert here is: HAP stores the written value after the
+    // handler returns.
+    setTimeout(() => this.syncFanCharacteristics(this.currentStatus?.fanSpeed ?? 'auto'), 100);
   }
 
   async getRotationSpeed(): Promise<CharacteristicValue> {
@@ -3097,7 +3115,9 @@ export class KumoThermostatAccessory {
     const characteristic = field === 'spHeat'
       ? this.platform.Characteristic.HeatingThresholdTemperature
       : this.platform.Characteristic.CoolingThresholdTemperature;
-    const label = field === 'spHeat' ? 'AUTO HEAT SP' : 'AUTO COOL SP';
+    // Not "AUTO …": this handler serves the threshold in every mode, and the old
+    // label read as if the unit were in AUTO while it was heating.
+    const label = field === 'spHeat' ? 'HEAT SP' : 'COOL SP';
     const fallback = field === 'spHeat' ? 20 : 24;
 
     const tempF = (temp * 9 / 5) + 32;
