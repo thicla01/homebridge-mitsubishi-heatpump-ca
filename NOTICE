@@ -80,6 +80,17 @@ And one more in 2.3.13 (src/temperature.ts, with its tests):
     here: the range clamp admits a degree whose stored value or exact conversion is
     inside the range, rather than widening one shared tolerance to 0.25 °C.
 
+And three in 2.3.14 (src/accessory.ts, with their tests):
+
+  - A plain "on" returns the unit to the heat, cool or auto it was last on in,
+    remembered in the accessory's context, and an off unit shows that mode; a
+    cooling-only mirror target skips a heat or auto push (upstream commit 7c7e752,
+    which credits homebridge-mitsubishi-comfort 36dae3e for the idea). Adapted
+    here: the adapter's AUTO prevention is honoured when the memory is read, and
+    the accessory cache is saved when the remembered mode changes.
+  - A queued fan write that throws is caught (f81895c).
+  - A fan speed reported as a capitalised "Auto" reads back as AUTO (a3fd80e).
+
 Upstream's own later NOTICE additions concern code it ported from
 homebridge-mitsubishi-comfort that this distribution does not include.
 
