@@ -401,6 +401,32 @@ test('the cache is asked to save when the remembered mode changes, not on every 
   assert.strictEqual(saves(), afterFirst + 1, 'a new mode does');
 });
 
+test('a cache save that throws costs nothing but the save', async () => {
+  // The mode is stored in the middle of applying a status, before anything is
+  // pushed to HomeKit. processZoneUpdate catches whatever escapes — by abandoning
+  // the update, which would leave the tile on the previous state. Homebridge
+  // swallows its own disk errors when it writes the cache, so this is a backstop.
+  const { handler, sent, stream, accessory, heaterCooler } = makeHarness();
+  // The first status builds the accessory's services, which publishes it through
+  // the same call; let that happen before the call starts failing.
+  stream({ power: 1, operationMode: 'cool' });
+  assert.strictEqual(heaterCooler.chars.get(Target)?.value, Target.COOL);
+  const platform = (handler as unknown as { platform: { api: { updatePlatformAccessories: () => void } } }).platform;
+  platform.api.updatePlatformAccessories = () => {
+    throw new Error('disk full');
+  };
+
+  stream({ power: 1, operationMode: 'heat' });
+
+  assert.strictEqual(heaterCooler.chars.get(Target)?.value, Target.HEAT,
+    'the status that changed the mode still reaches the tile');
+  assert.strictEqual((accessory.context as Record<string, unknown>).lastActiveMode, 'heat',
+    'and the mode is remembered all the same');
+  stream({ ...OFF });
+  await handler.setActive(Active.ACTIVE);
+  assert.deepStrictEqual(sent, [{ operationMode: 'heat' }]);
+});
+
 // The scene that was measured, with a real transport: "turn on" to Siri arrives as
 // the climate tile's ON and the fan tile's ON together, on a unit that was heating.
 test('with latency: Siri\'s "turn on" brings a unit that was heating back in heat, once', async () => {

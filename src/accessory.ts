@@ -2124,7 +2124,19 @@ export class KumoThermostatAccessory {
       return;
     }
     this.accessory.context.lastActiveMode = mode;
-    this.platform.api.updatePlatformAccessories([this.accessory]);
+    // Called in the middle of applying a status, before anything is pushed to
+    // HomeKit. processZoneUpdate catches what escapes, but by abandoning the whole
+    // update: the tile would keep the previous state. The save is a convenience —
+    // the value is already in the context, and a clean shutdown writes it anyway —
+    // so a failure here must cost a log line, never the update it rode in on.
+    try {
+      this.platform.api.updatePlatformAccessories([this.accessory]);
+    } catch (err) {
+      this.platform.log.debug(
+        `${this.accessory.displayName}: could not save the remembered mode yet `
+        + `(${err instanceof Error ? err.message : String(err)}); it is saved at shutdown.`,
+      );
+    }
   }
 
   /**

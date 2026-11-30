@@ -132,13 +132,14 @@ allows the narrow band as well, so nothing between HomeKit and the compressor en
 vendor's minimum on a write.
 
 **Entering AUTO is another matter: the band is enforced then, and heating is what yields.**
-Measured 2026-11-29 on the same GX15, twice. With `spHeat` and `spCool` both at 22, the unit
-was turned off and on again with a mode of `auto` and nothing else in the command
-(`buildLocalCommandBody` sends `mode` alone). It came up with the band at 20.5 – 22.0, and
-back in `heat` its `spHeat` stayed 20.5 — exactly `spCool` − 1.5. The plugin's log shows no
-setpoint write and no band correction of its own in between. So the correction is made on
-the vendor's side, by the unit or by its cloud; whether the kumo app was open during the
-second run was not recorded. Unlike the app's own rule above, which pushes the other edge
+Measured 2026-11-29 on the same GX15. `spHeat` was written to 22 and accepted, the unit
+turned off, then on again by Siri — a bare ON, which this plugin then sent as `mode: auto`
+and nothing else (`buildLocalCommandBody` sends `mode` alone). In AUTO the Home app showed
+the band at 20.5 – 22.0, and back in `heat` the setpoint stayed 20.5 — exactly `spCool` −
+1.5. The plugin's log shows no setpoint write and no band correction of its own in between.
+An earlier pass through AUTO the same evening had ended the same way, without the setpoints
+having been read first. So the correction is made on the vendor's side, by the unit or by
+its cloud; whether the kumo app was open during the clean run was not recorded. Unlike the app's own rule above, which pushes the other edge
 whichever one moved, here the cooling edge held and the heating edge gave way. This is
 what made a bare "on" costly before 2.3.14: it came up in AUTO, and took 1.5 °C off the
 heating setpoint on the way.
