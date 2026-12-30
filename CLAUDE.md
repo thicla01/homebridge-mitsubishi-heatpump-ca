@@ -188,9 +188,10 @@ site: the vendor API we do not control, and the user-facing manual.
 **Do not add a Matter accessory graph.** Homebridge 2.2.1 has no `fanControl`
 feature-preservation branch and no rocking/airflow handlers, so vane and swing are
 structurally unreachable over Matter — and vane control is the reason this plugin exists.
-Still true in 2.5.0, which the suite runs against (re-checked 2026-11-29, as upstream
-did in `056282a`): `api.matter.deviceRequirements` exists since 2.4.0, but
-`FanControlBehavior` still reacts only to `fanMode` and `percentSetting`.
+Still true in 2.6.0, which the suite runs against: `api.matter.deviceRequirements`
+exists since 2.4.0, but `FanControlBehavior` still reacts only to `fanMode` and
+`percentSetting` (re-checked against 2.5.0 on 2026-11-29, as upstream did in `056282a`,
+and on 2026-12-29 against 2.5.1 and 2.6.0, whose `FanControlBehavior.ts` are identical).
 A full blocker-by-blocker analysis with re-verification commands was written on 2026-07-27
 and then deleted, because it was pinned to Homebridge internals that will churn long
 before Matter is viable. Recover it if the question comes up again:
@@ -199,7 +200,7 @@ before Matter is viable. Recover it if the question comes up again:
 ## Working rules
 
 - Run `npm test` before and after any change; this plugin is deployed on real hardware and
-  a regression turns off someone's heat. CI runs the same on Node 22.12 / 24 / 26
+  a regression turns off someone's heat. CI runs the same on Node 22.20 / 24 / 26
   (`.github/workflows/test.yml`).
 - Add the regression test with the fix, in the same style as its neighbours.
 - This fork **is published to npm** as `homebridge-mitsubishi-heatpump-ca`, and the

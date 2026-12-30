@@ -156,7 +156,7 @@ refused for any host but `127.0.0.1` and `localhost`.
 
 ## The `@types/node` floor
 
-`engines.node` promises `>=22.12.0`, but `devDependencies` pins `@types/node` to `^24` —
+`engines.node` promises `>=22.20.0`, but `devDependencies` pins `@types/node` to `^24` —
 deliberately, and against the usual convention of typing to the oldest supported Node.
 The reason is upstream's, in commit `9e799e4`: the definitions had drifted to `^15`
 while the plugin ran on 24, so the compiler was checking against a toolchain nobody
@@ -179,13 +179,15 @@ Note `npm test`, not `tsc --noEmit`: the tests import from `dist/`, so a bare ty
 in a fresh clone fails on missing modules rather than on anything real.
 
 The floor was `>=20.0.0` until 2.3.13. It moved to 22.12 when the suite moved to
-Homebridge 2.5.0, whose own floor that is (`^22.12.0 || ^24 || ^26`), six months after
+Homebridge 2.5.0, whose own floor that was (`^22.12.0 || ^24 || ^26`), six months after
 Node 20 reached end of life. Nothing in `src/` needed the move; the last check against
-the old floor was 512/512 on `@types/node@20.19.43` at `2.3.0-ca.13`.
+the old floor was 512/512 on `@types/node@20.19.43` at `2.3.0-ca.13`. It moved again,
+to 22.20, after 2.3.14, when the suite moved to Homebridge 2.6.0 and hap-nodejs 2.4.0
+(`^22.20.0 || ^24 || ^26`). Nothing in `src/` needed that move either.
 
-**Last verified 2026-11-15 at `2.3.13`:** clean compile, 713/713 tests against
-`@types/node@22.20.5`. The platform surface is small and old — `fetch` (Node 18),
-`AbortSignal.timeout` (17.3), and `crypto`/`http`/`net`/`os` — and `tsconfig.json`
+**Last verified 2026-12-29, after `2.3.14`:** clean compile, 738/738 tests against
+`@types/node@22.20.8`, with Homebridge 2.6.0. The platform surface is small and old —
+`fetch` (Node 18), `AbortSignal.timeout` (17.3), and `crypto`/`http`/`net`/`os` — and `tsconfig.json`
 targets ES2018, which holds the language side well below the floor. Re-run the check if
 that inventory grows; bumping the pin past 24 has no upside while the Homebridge hosts
 this targets run 24.
