@@ -156,7 +156,7 @@ refused for any host but `127.0.0.1` and `localhost`.
 
 ## The `@types/node` floor
 
-`engines.node` promises `>=22.20.0`, but `devDependencies` pins `@types/node` to `^24` —
+`engines.node` promises `>=22.20.0`, but `devDependencies` pins `@types/node` to `^26` —
 deliberately, and against the usual convention of typing to the oldest supported Node.
 The reason is upstream's, in commit `9e799e4`: the definitions had drifted to `^15`
 while the plugin ran on 24, so the compiler was checking against a toolchain nobody
@@ -189,8 +189,9 @@ to 22.20, after 2.3.14, when the suite moved to Homebridge 2.6.0 and hap-nodejs 
 `@types/node@22.20.8`, with Homebridge 2.6.0. The platform surface is small and old —
 `fetch` (Node 18), `AbortSignal.timeout` (17.3), and `crypto`/`http`/`net`/`os` — and `tsconfig.json`
 targets ES2018, which holds the language side well below the floor. Re-run the check if
-that inventory grows; bumping the pin past 24 has no upside while the Homebridge hosts
-this targets run 24.
+that inventory grows. The pin follows the Node the Homebridge hosts this targets
+actually run: it was `^24` until 2026-12-30, when they moved to Node 26. Bumping it past
+what they run has no upside.
 
 ## Cutting a release
 

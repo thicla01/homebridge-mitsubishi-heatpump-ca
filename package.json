@@ -47,7 +47,7 @@
     "socket.io-client": "^4.8.3"
   },
   "devDependencies": {
-    "@types/node": "^24.13.3",
+    "@types/node": "^26.6.12",
     "homebridge": "^2.6.0",
     "typescript": "^5.9.3"
   },

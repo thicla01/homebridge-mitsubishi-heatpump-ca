@@ -36,12 +36,13 @@ updates:
       # today. Take this on deliberately, not as a routine merge.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
-      # @types/node is pinned to ^24 on purpose — it matches the Node the target
-      # Homebridge hosts actually run, which is how upstream caught a characteristic
-      # that compiled against the wrong toolchain and only failed at runtime
-      # (9e799e4). Bumping past 24 moves the definitions AWAY from that runtime for
-      # no gain. The floor `engines` promises (>=20) is checked by hand instead; the
-      # procedure and its last result are in CONTRIBUTING.md.
+      # @types/node is pinned to ^26 on purpose — it matches the Node the target
+      # Homebridge hosts actually run (24 until 2026-12-30, 26 since), which is how
+      # upstream caught a characteristic that compiled against the wrong toolchain
+      # and only failed at runtime (9e799e4). Bumping past 26 moves the definitions
+      # AWAY from that runtime for no gain. The floor `engines` promises (>=22.20)
+      # is checked by hand instead; the procedure and its last result are in
+      # CONTRIBUTING.md.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
 
